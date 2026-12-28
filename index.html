@@ -333,7 +333,8 @@ for(let i=0;i<24;i++){
  side.style.setProperty('--amber','hsl(29 65% '+(46+12*Math.cos((azimuth+40)*Math.PI/180))+'%)');
  seal.append(side);
 }
-let t, mode='view', angle=-9, zoom=65, w, h, depth, motion=0;
+const defaultZoom=65;
+let t, mode='view', angle=-9, zoom=defaultZoom, w, h, depth, motion=0;
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
 const smooth=x=>(x=clamp(x),x*x*(3-2*x));
 const norm=a=>((a+180)%360+360)%360-180;
@@ -384,7 +385,7 @@ function layout(){
 }
 function render(a=angle,fold=0,scale=1,dy=0){
  const sin=Math.sin(a*Math.PI/180);
- const tilt=(10-3*clamp((zoom-65)/15))*(1-.65*sin*sin)*(1-fold);
+ const tilt=(10-3*clamp((zoom-defaultZoom)/15))*(1-.65*sin*sin)*(1-fold);
  const pose='scale3d('+scale+','+scale+','+scale+') rotateX('+tilt+'deg) rotateY('+a+'deg)';
  card.classList.toggle('opening',fold>0 && fold<1);
  card.classList.toggle('unfolded',fold===1);
@@ -404,7 +405,7 @@ function render(a=angle,fold=0,scale=1,dy=0){
  });
 }
 function resize(z){
- zoom=clamp(Math.round(z),40,80);sync();layout();
+ zoom=clamp(Math.round(z),40,80);sync();layout();scheduleSpin();
 }
 function tween(ms,paint,done){
  cancelAnimationFrame(motion);
@@ -416,14 +417,11 @@ function tween(ms,paint,done){
  }
  motion=requestAnimationFrame(tick);
 }
-function resetView(target=0,z=65){
- const a=norm(angle-target),s=zoom;
- let lastEase=0;
+function resetView(target=0,z=defaultZoom){
+ const offset=norm(angle-target),s=zoom;
  tween(reduced.matches?1:360,p=>{
-   // Add only the alignment delta so the turntable keeps moving during zoom.
    const ease=smooth(p);
-   angle=norm(angle-a*(ease-lastEase));
-   lastEase=ease;
+   angle=norm(target+offset*(1-ease));
    resize(s+(z-s)*ease);
  });
 }
@@ -463,8 +461,7 @@ function replay(){
  cancelAnimationFrame(motion);white.style.opacity=0;
  program.hidden=true;lobby.hidden=false;lobby.inert=false;mode='view';
  $('#controls').style.opacity=$('#skip').style.opacity=seal.style.opacity=1;
- angle=-9;resize(65);window.scrollTo(0,0);stage.focus({preventScroll:true});
- scheduleSpin();
+ angle=-9;resize(defaultZoom);window.scrollTo(0,0);stage.focus({preventScroll:true});
 }
 function activate(){
  if(mode!=='view')return;
@@ -509,7 +506,7 @@ function release(e){
  const inside=x<=Math.max(15,.31*w*Math.abs(Math.cos(angle*Math.PI/180)))&&y<=h*.34;
  if(e.type==='pointerup'&&tapped&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<9&&performance.now()-gesture.when<750){
   if(!gesture.onCard){
-   if(zoom!==65)resetView(angle,65);
+   if(zoom!==defaultZoom)resetView(angle);
   }else if(zoom<80 || inside){
    activate();
   }
@@ -527,7 +524,7 @@ stage.addEventListener('wheel',e=>{
 stage.addEventListener('click',e=>{if(e.detail===0)activate()});
 stage.onkeydown=e=>{
  if(mode!=='view')return;
- const ops={ArrowLeft:()=>{angle-=15;render()},ArrowRight:()=>{angle+=15;render()},ArrowUp:()=>resize(zoom+5),ArrowDown:()=>resize(zoom-5),Enter:activate,' ':activate,Home:()=>resetView(),Escape:()=>resetView(angle,65)};
+ const ops={ArrowLeft:()=>{angle-=15;render()},ArrowRight:()=>{angle+=15;render()},ArrowUp:()=>resize(zoom+5),ArrowDown:()=>resize(zoom-5),Enter:activate,' ':activate,Home:()=>resetView(),Escape:()=>resetView(angle)};
  if(Object.hasOwn(ops,e.key)){e.preventDefault();cancelAnimationFrame(motion);ops[e.key]()}
 };
 $('#skip').onclick=()=>transition(false);
@@ -535,7 +532,7 @@ $('#replay').onclick=replay;
 lang.value=({en:'en',ja:'ja',ko:'ko'})[navigator.language.split('-')[0]]||'zh-Hant';
 lang.onchange=()=>{localize();if(mode==='view')layout()};
 window.addEventListener('resize',()=>{if(!lobby.hidden)layout()});
-// The turntable runs at all zoom levels, independent of the zoom animation.
+// Keep the chosen angle while enlarged, including after a drag or tab switch.
 const spinPeriod=60000;
 let spinFrame=0;
 function stopSpin(){
@@ -543,7 +540,7 @@ function stopSpin(){
  spinFrame=0;
 }
 function scheduleSpin(){
- if(mode!=='view'||document.hidden||reduced.matches||
+ if(mode!=='view'||zoom>defaultZoom||document.hidden||reduced.matches||
     [...pointers.values()].some(point=>point.onCard)){
   stopSpin();
   return;
