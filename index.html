@@ -223,6 +223,7 @@ select{position:absolute;inset:0;width:100%;opacity:0}
 /* Illustration attribution, kept within each view’s existing layout. */
 .illustration-credit{font:11px/1.4 var(--sans);color:var(--bronze);letter-spacing:.03em;text-align:center}
 #controls .illustration-credit{margin-top:-2px;white-space:nowrap}
+#controls .illustration-credit a{pointer-events:auto;color:inherit;text-underline-offset:2px;padding-block:5px}
 #program .illustration-credit{margin:12px auto 0}
 </style>
 </head>
@@ -263,7 +264,7 @@ select{position:absolute;inset:0;width:100%;opacity:0}
  </div>
  <div id="controls">
   <div id="help"><svg class="icon" aria-hidden="true"><use href="#spin"/></svg><span aria-live="polite"></span></div>
-  <footer class="illustration-credit">Illustration: Slow.work</footer>
+  <footer class="illustration-credit">Illustration: <a href="https://slow.work/" target="_blank" rel="noopener noreferrer">Slow.work</a></footer>
  </div>
  <button id="skip"><span></span><svg class="icon"><use href="#arrow"/></svg></button>
 </main>
