@@ -39,8 +39,9 @@ header{position:absolute;left:0;right:0;top:max(18px,env(safe-area-inset-top));p
 select{position:absolute;inset:0;width:100%;opacity:0}
 .language:focus-within{outline:1px solid var(--bronze);outline-offset:3px}
 #lobby{position:fixed;inset:0;overflow:hidden;user-select:none;-webkit-user-select:none}
-#stage{position:absolute;inset:0;touch-action:none;cursor:grab}
-#stage:active,#stage:active #card{cursor:grabbing}
+#stage{position:absolute;inset:0;touch-action:none;cursor:zoom-out}
+#stage.rotatable{cursor:grab}
+#stage.rotatable:active,#stage.rotatable:active #card{cursor:grabbing}
 #anchor{position:absolute;left:50%;top:45.5%;width:0;height:0;perspective:var(--depth);perspective-origin:0 0}
 #card{
   width:var(--w);height:var(--h);position:absolute;left:0;top:0;transform-style:preserve-3d;will-change:transform;pointer-events:auto;cursor:pointer;
@@ -284,19 +285,19 @@ select{position:absolute;inset:0;width:100%;opacity:0}
 const $ = s => document.querySelector(s);
 const copy = {
  'zh-Hant':{
-  hint:'輕點卡片放大，左右拖曳旋轉',open:'輕點中央開啟喜帖，點空白處縮小',skip:'直接進入',
+  hint:'輕點卡片放大，左右拖曳旋轉',enlarge:'輕點卡片繼續放大，點空白處縮小',open:'輕點中央開啟喜帖，點空白處縮小',skip:'直接進入',
   replay:'回到喜帖',schedule:'暫定時程表 · 時間從開場起算',time:'時間',event:'活動內容'
  },
  ja:{
-  hint:'タップで拡大、左右にドラッグで回転',open:'中央をタップして開く・背景で縮小',skip:'式次第へ',
+  hint:'タップで拡大、左右にドラッグで回転',enlarge:'タップでさらに拡大・背景で縮小',open:'中央をタップして開く・背景で縮小',skip:'式次第へ',
   replay:'招待状に戻る',schedule:'式次第（予定） · 開式からの経過時間',time:'時間',event:'内容'
  },
  ko:{
-  hint:'카드를 눌러 확대하고 좌우로 돌려 보세요',open:'가운데를 눌러 열기 · 배경을 눌러 축소',skip:'바로 보기',
+  hint:'카드를 눌러 확대하고 좌우로 돌려 보세요',enlarge:'카드를 눌러 확대 · 배경을 눌러 축소',open:'가운데를 눌러 열기 · 배경을 눌러 축소',skip:'바로 보기',
   replay:'청첩장으로 돌아가기',schedule:'예식 순서(예정) · 예식 시작 후 경과 시간',time:'시간',event:'내용'
  },
  en:{
-  hint:'Tap to enlarge · Drag to rotate',open:'Tap center to open · Tap outside to shrink',skip:'Skip to ceremony',
+  hint:'Tap to enlarge · Drag to rotate',enlarge:'Tap to enlarge · Tap outside to shrink',open:'Tap center to open · Tap outside to shrink',skip:'Skip to ceremony',
   replay:'Back to invitation',schedule:'Tentative schedule · Times from the start of the ceremony',time:'Time',event:'Activity'
  }
 };
@@ -333,8 +334,9 @@ for(let i=0;i<24;i++){
  side.style.setProperty('--amber','hsl(29 65% '+(46+12*Math.cos((azimuth+40)*Math.PI/180))+'%)');
  seal.append(side);
 }
-const defaultZoom=65;
+const defaultZoom=65,maxZoom=80;
 let t, mode='view', angle=-9, zoom=defaultZoom, w, h, depth, motion=0;
+const canRotate=()=>zoom<=defaultZoom;
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
 const smooth=x=>(x=clamp(x),x*x*(3-2*x));
 const norm=a=>((a+180)%360+360)%360-180;
@@ -359,11 +361,12 @@ function localize(){
  sync();
 }
 function sync(){
- const ready=zoom>=80;
- $('#help use').setAttribute('href',ready?'#tap':'#spin');
- const msg=ready?t.open:t.hint;
+ const ready=zoom===maxZoom,rotatable=canRotate();
+ stage.classList.toggle('rotatable',rotatable);
+ $('#help use').setAttribute('href',rotatable?'#spin':'#tap');
+ const msg=rotatable?t.hint:ready?t.open:t.enlarge;
  if($('#help span').textContent!==msg)$('#help span').textContent=msg;
- stage.setAttribute('aria-label',ready?t.open:t.hint);
+ stage.setAttribute('aria-label',msg);
  seal.classList.toggle('lit',ready);
 }
 function layout(){
@@ -385,7 +388,7 @@ function layout(){
 }
 function render(a=angle,fold=0,scale=1,dy=0){
  const sin=Math.sin(a*Math.PI/180);
- const tilt=(10-3*clamp((zoom-defaultZoom)/15))*(1-.65*sin*sin)*(1-fold);
+ const tilt=10*clamp((maxZoom-zoom)/(maxZoom-defaultZoom))*(1-.65*sin*sin)*(1-fold);
  const pose='scale3d('+scale+','+scale+','+scale+') rotateX('+tilt+'deg) rotateY('+a+'deg)';
  card.classList.toggle('opening',fold>0 && fold<1);
  card.classList.toggle('unfolded',fold===1);
@@ -405,7 +408,10 @@ function render(a=angle,fold=0,scale=1,dy=0){
  });
 }
 function resize(z){
- zoom=clamp(Math.round(z),40,80);sync();layout();scheduleSpin();
+ zoom=clamp(Math.round(z),40,maxZoom);
+ // Wheel, pinch and keyboard zoom have no alignment animation.
+ if(mode==='view' && !canRotate())angle=0;
+ sync();layout();scheduleSpin();
 }
 function tween(ms,paint,done){
  cancelAnimationFrame(motion);
@@ -419,14 +425,16 @@ function tween(ms,paint,done){
 }
 function resetView(target=0,z=defaultZoom){
  const offset=norm(angle-target),s=zoom;
+ stopSpin();
+ mode='zooming';
  tween(reduced.matches?1:360,p=>{
    const ease=smooth(p);
    angle=norm(target+offset*(1-ease));
    resize(s+(z-s)*ease);
- });
+ },()=>{mode='view';scheduleSpin()});
 }
 function transition(openCard=true){
- if(mode!=='view')return;
+ if(mode!=='view' && mode!=='zooming')return;
  stopSpin();
  mode='opening';pointers.clear();lobby.inert=true;$('header').inert=true;
  const full=openCard&&!reduced.matches;
@@ -465,7 +473,7 @@ function replay(){
 }
 function activate(){
  if(mode!=='view')return;
- if(zoom===80)transition();else resetView(0,80);
+ if(zoom===maxZoom)transition();else resetView(0,maxZoom);
 }
 const pointers=new Map();
 let gesture, pinch, tapped=false;
@@ -490,7 +498,7 @@ stage.addEventListener('pointermove',e=>{
  if(pointers.size!==1)return;
  const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
  if(Math.hypot(dx,dy)>6)tapped=false;
- if(!tapped && gesture.onCard){angle=norm(gesture.angle+dx*180/(w*.88));render()}
+ if(!tapped && gesture.onCard && canRotate()){angle=norm(gesture.angle+dx*180/(w*.88));render()}
 });
 function release(e){
  if(!pointers.delete(e.pointerId))return;
@@ -507,7 +515,7 @@ function release(e){
  if(e.type==='pointerup'&&tapped&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<9&&performance.now()-gesture.when<750){
   if(!gesture.onCard){
    if(zoom!==defaultZoom)resetView(angle);
-  }else if(zoom<80 || inside){
+  }else if(zoom<maxZoom || inside){
    activate();
   }
   return;
@@ -524,6 +532,7 @@ stage.addEventListener('wheel',e=>{
 stage.addEventListener('click',e=>{if(e.detail===0)activate()});
 stage.onkeydown=e=>{
  if(mode!=='view')return;
+ if(!canRotate() && (e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();return}
  const ops={ArrowLeft:()=>{angle-=15;render()},ArrowRight:()=>{angle+=15;render()},ArrowUp:()=>resize(zoom+5),ArrowDown:()=>resize(zoom-5),Enter:activate,' ':activate,Home:()=>resetView(),Escape:()=>resetView(angle)};
  if(Object.hasOwn(ops,e.key)){e.preventDefault();cancelAnimationFrame(motion);ops[e.key]()}
 };
@@ -532,7 +541,7 @@ $('#replay').onclick=replay;
 lang.value=({en:'en',ja:'ja',ko:'ko'})[navigator.language.split('-')[0]]||'zh-Hant';
 lang.onchange=()=>{localize();if(mode==='view')layout()};
 window.addEventListener('resize',()=>{if(!lobby.hidden)layout()});
-// Keep the chosen angle while enlarged, including after a drag or tab switch.
+// Only the small invitation can rotate, automatically or by hand.
 const spinPeriod=60000;
 let spinFrame=0;
 function stopSpin(){
@@ -540,7 +549,7 @@ function stopSpin(){
  spinFrame=0;
 }
 function scheduleSpin(){
- if(mode!=='view'||zoom>defaultZoom||document.hidden||reduced.matches||
+ if(mode!=='view'||!canRotate()||document.hidden||reduced.matches||
     [...pointers.values()].some(point=>point.onCard)){
   stopSpin();
   return;
